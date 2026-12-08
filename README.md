@@ -1,6 +1,6 @@
-# ConvertX – All-in-One File Converter
+# PocketKit – All-in-One File Converter
 
-ConvertX is a user-friendly, all-in-one web-based file conversion platform designed to make file conversion simple, fast, and accessible. It provides a centralized solution where users can convert files from one format to another without visiting multiple websites or installing additional software.
+PocketKit is a user-friendly, all-in-one web-based file conversion platform designed to make file conversion simple, fast, and accessible. It provides a centralized solution where users can convert files from one format to another without visiting multiple websites or installing additional software.
 
 The platform supports various file categories, including documents, images, spreadsheets, presentations, archives, and e-books. Users can easily convert formats such as PDF to DOCX, PNG to JPG, MP4 to AVI, MP3 to WAV, and XLSX to CSV with just a few clicks.
 
