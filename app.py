@@ -1952,6 +1952,64 @@ input[type=text],input[type=number],input[type=password],input[type=search],sele
 @media(max-width:520px){.theme-box{justify-content:flex-start}.theme-row{width:100%;justify-content:space-between}.theme-label{font-size:11px}.cpill{font-size:12px;padding:6px 9px}.filter-wrap{min-width:100%;max-width:none}.toolbar>.btn{width:100%}.drop b{font-size:21px}.trust-row{font-size:12px}.cat-banner{padding:22px 18px}.cat-banner h1{font-size:34px}}
 @media(hover:none){.card:hover{transform:none;box-shadow:none}.drop:hover{transform:none}}
 
+
+/* Refined interface: compact mobile header, clearer surfaces, and restrained motion */
+.menu-toggle{display:none;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;min-height:42px;padding:8px 11px;transition:background .18s,border-color .18s,transform .18s}
+.menu-toggle:hover{border-color:var(--accent);background:var(--panel2)}
+.menu-bars{display:flex;flex-direction:column;gap:4px;width:17px}
+.menu-bars i{display:block;height:2px;border-radius:2px;background:currentColor;transition:transform .2s,opacity .2s}
+.menu-toggle[aria-expanded="true"] .menu-bars i:first-child{transform:translateY(6px) rotate(45deg)}
+.menu-toggle[aria-expanded="true"] .menu-bars i:nth-child(2){opacity:0}
+.menu-toggle[aria-expanded="true"] .menu-bars i:last-child{transform:translateY(-6px) rotate(-45deg)}
+.card{transform:none;transition:transform .2s ease,border-color .2s,box-shadow .22s}
+.card:hover{transform:translateY(-3px);box-shadow:0 14px 30px -22px rgba(30,54,100,.45)}
+.card:hover .ico{transform:translateY(-1px) scale(1.04);box-shadow:0 6px 14px -9px var(--accent)}
+.drop{border-width:1px;background:color-mix(in srgb,var(--panel) 92%,var(--soft));box-shadow:0 18px 48px -38px color-mix(in srgb,var(--accent) 45%,transparent)}
+.drop:hover{transform:translateY(-2px);box-shadow:0 20px 50px -36px color-mix(in srgb,var(--accent) 52%,transparent)}
+.drop .dz-ico{animation:soft-float 3.4s ease-in-out infinite}
+@keyframes soft-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.btn.primary{box-shadow:0 8px 20px -14px var(--accent)}
+.btn.primary:hover:not(:disabled){box-shadow:0 12px 26px -14px var(--accent)}
+.result{border-color:color-mix(in srgb,var(--line) 70%,var(--accent) 30%)}
+.result .bar .btn.primary{min-width:140px}
+@keyframes menu-in{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
+@media(max-width:820px){
+  .side{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;grid-template-areas:"brand search menu" "nav nav nav" "theme theme theme";align-content:start;align-items:center;gap:0 9px;position:sticky;top:0;z-index:70;height:auto;min-height:58px;overflow:visible;padding:9px 12px;background:color-mix(in srgb,var(--panel) 92%,transparent);border-right:0;border-bottom:1px solid color-mix(in srgb,var(--line) 85%,transparent);box-shadow:0 8px 26px -22px rgba(23,35,60,.48);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+  .brand{grid-area:brand;font-size:17px;gap:8px;white-space:nowrap;margin:0 2px}.mark{width:25px;height:25px}
+  .sbtn{grid-area:search;min-width:0;max-width:none;width:100%;height:40px;margin:0;padding:7px 11px;border-radius:11px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sbtn kbd{display:none}
+  .menu-toggle{display:inline-flex;grid-area:menu;width:42px;height:40px;padding:7px;border-radius:11px}
+  .menu-toggle>span:last-child{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  #nav{grid-area:nav;display:none;flex-direction:column;gap:3px;width:100%;max-height:min(54vh,420px);overflow:auto;padding:10px 0 4px;margin:9px 0 0;border-top:1px solid var(--line)}
+  .side.nav-open #nav{display:flex;animation:menu-in .18s ease both}
+  nav a{justify-content:flex-start;padding:8px 10px;border-radius:10px;white-space:normal}
+  nav a small{display:block;margin-left:auto}
+  nav hr{display:block;width:100%;margin:6px 0}
+  .theme-box{display:none;grid-area:theme;position:static;width:100%;margin:8px 0 0;padding:10px 0 2px;border-top:1px solid var(--line);border-bottom:0}
+  .side.nav-open .theme-box{display:flex;animation:menu-in .2s ease both}
+  .theme-row{width:100%;gap:10px}.theme-label{font-size:11px}.swatch{width:20px;height:20px}
+  main{padding:30px 18px 64px}
+  main>h1{font-size:clamp(34px,8vw,52px);line-height:1.04}
+  main>.lede{font-size:16px;line-height:1.6}
+  .hero-bg{height:420px;opacity:.45}
+  .drop{min-height:198px;padding:22px 16px;border-radius:19px}
+  .trust-row{margin:12px 3px 22px;font-size:12px;gap:9px 15px}
+  .toolbar{gap:8px}.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+  .card{padding-left:66px}.privacy-note{width:100%;font-size:12px}
+}
+@media(max-width:480px){
+  .side{grid-template-columns:minmax(0,auto) minmax(0,1fr) 40px;gap:0 7px;padding:8px 10px;min-height:54px}
+  .brand{font-size:15px;gap:6px}.mark{width:23px;height:23px}.sbtn{height:38px;padding:6px 9px;font-size:12px}.menu-toggle{width:38px;height:38px}
+  main{padding:25px 15px 52px}main>h1{font-size:clamp(32px,9vw,42px)}main>.lede{font-size:15px}
+  .drop{min-height:180px}.drop b{font-size:20px}.dz-ico{width:52px;height:52px}
+  .trust-row{gap:8px 12px}.trust-row span{font-size:11px}
+  .toolbar>.btn{width:100%}.filter-wrap{min-width:100%;max-width:none}
+  .opts{gap:10px 12px}.f{min-width:calc(50% - 8px)}.f.chk{min-width:auto}
+  .result{padding:16px}.result .okmark{width:34px;height:34px;right:12px;top:12px}.result .bar .btn.primary{width:100%}
+}
+@media(hover:none){.card:hover{transform:none;box-shadow:0 7px 22px -20px rgba(23,35,60,.4)}.drop:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.drop .dz-ico{animation:none}.menu-toggle,.menu-bars i{transition:none}}
+
 """
 
 EXTRA_JS = r"""
@@ -2049,6 +2107,24 @@ EXTRA_JS = r"""
     applyTheme();
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+
+  function mountMobileNavigation() {
+    const side = $('.side'), button = $('#menuToggle'), nav = $('#nav');
+    if (!side || !button || !nav || button.dataset.bound) return;
+    button.dataset.bound = '1';
+    const setOpen = open => {
+      side.classList.toggle('nav-open', open);
+      button.setAttribute('aria-expanded', String(open));
+      button.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+    };
+    button.addEventListener('click', () => setOpen(!side.classList.contains('nav-open')));
+    nav.addEventListener('click', e => { if (e.target.closest('a')) setOpen(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') setOpen(false); });
+    document.addEventListener('pointerdown', e => {
+      if (side.classList.contains('nav-open') && !side.contains(e.target)) setOpen(false);
+    });
+    matchMedia('(min-width: 821px)').addEventListener('change', e => { if (e.matches) setOpen(false); });
+  }
 
   /* ---------- hero: colourful interactive constellation + click ripples ---------- */
   function startHero(wrap) {
@@ -2305,6 +2381,7 @@ EXTRA_JS = r"""
   /* ---------- decorate whatever the app has rendered ---------- */
   function decorate() {
     mountThemeBox();
+    mountMobileNavigation();
 
     // sidebar icons
     $$('#nav a:not([data-dec])').forEach(a => {
@@ -2728,6 +2805,7 @@ SHELL = """<!doctype html>
 <aside class="side">
   <a class="brand" href="/" aria-label="ConvertX home"><span class="mark"></span>ConvertX</a>
   <button class="sbtn" id="openSearch" type="button">Search tools <kbd id="kbd">Ctrl K</kbd></button>
+  <button class="menu-toggle" id="menuToggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="nav"><span class="menu-bars" aria-hidden="true"><i></i><i></i><i></i></span><span>Menu</span></button>
   <nav id="nav" aria-label="Tool categories"></nav>
 </aside>
 <main id="app"></main>
