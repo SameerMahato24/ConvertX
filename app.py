@@ -29,7 +29,8 @@ from PIL import Image, ImageOps, ExifTags
 from pypdf import PdfReader, PdfWriter
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 200 MB per request
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024  # allow multipart headers around a 200 MB payload
 
 File = namedtuple("File", "data name mime")
 
@@ -105,11 +106,49 @@ def _save(img, fmt, quality=85):
     if fmt == "jpeg":
         kw = dict(quality=quality, optimize=True, progressive=True)
     elif fmt == "webp":
-        kw = dict(quality=quality)
+        kw = dict(quality=quality, method=6)
     elif fmt == "png":
         kw = dict(optimize=True)
+    elif fmt == "gif":
+        kw = dict(optimize=True)
+    elif fmt == "tiff":
+        kw = dict(compression="tiff_adobe_deflate")
     buf = io.BytesIO()
     img.save(buf, pil, **kw)
+    return buf.getvalue(), ext, mime
+
+
+def _animated_image(name, data):
+    """Return copied frames and playback metadata for an animated image, if present."""
+    try:
+        im = Image.open(io.BytesIO(data))
+        fmt = (im.format or "PNG").lower()
+        count = getattr(im, "n_frames", 1)
+        if count <= 1:
+            return None
+        frames, durations = [], []
+        loop = im.info.get("loop", 0)
+        for index in range(count):
+            im.seek(index)
+            durations.append(im.info.get("duration", 100))
+            frames.append(ImageOps.exif_transpose(im.copy()))
+        return ("jpeg" if fmt == "mpo" else fmt), frames, durations, loop
+    except Exception:
+        return None
+
+
+def _save_animation(frames, fmt, durations, loop, quality=85):
+    if fmt not in ("gif", "png", "webp"):
+        return _save(frames[0], fmt, quality)
+    pil, ext, mime = FORMATS[fmt]
+    out_frames = [frame.convert("RGBA") for frame in frames]
+    buf = io.BytesIO()
+    kw = {"save_all": True, "append_images": out_frames[1:], "duration": durations, "loop": loop}
+    if fmt == "gif":
+        kw.update(disposal=2, optimize=True)
+    elif fmt == "webp":
+        kw.update(quality=quality, method=6)
+    out_frames[0].save(buf, pil, **kw)
     return buf.getvalue(), ext, mime
 
 
@@ -126,8 +165,25 @@ def _open_images(files):
 
 def _image_job(files, fn, suffix=""):
     out = []
-    for name, fmt, im in _open_images(files):
-        data, ext, mime = fn(im, fmt)
+    for name, original in files:
+        animation = _animated_image(name, original)
+        if animation:
+            fmt, frames, durations, loop = animation
+            results = [fn(frame.copy(), fmt) for frame in frames]
+            _, ext, mime = results[0]
+            out_fmt = {value[1]: key for key, value in FORMATS.items()}.get(ext)
+            if out_fmt in ("gif", "png", "webp"):
+                rendered = []
+                for data, _, _ in results:
+                    image = Image.open(io.BytesIO(data))
+                    image.load()
+                    rendered.append(image.copy())
+                data, ext, mime = _save_animation(rendered, out_fmt, durations, loop, 92)
+            else:
+                data, ext, mime = results[0]
+        else:
+            name_, fmt, im = next(_open_images([(name, original)]))
+            data, ext, mime = fn(im, fmt)
         out.append((f"{_stem(name)}{suffix}.{ext}", data, mime))
     return _bundle(out)
 
@@ -135,23 +191,60 @@ def _image_job(files, fn, suffix=""):
 def img_compress(files, o):
     q = _int(o.get("quality"), 80, 1, 100)
     target = o.get("format", "auto")
-
-    def fn(im, fmt):
-        f = fmt if target == "auto" else target
-        if f not in ("jpeg", "png", "webp"):
-            f = "jpeg"
-        if f == "png" and q < 90:  # PNG is lossless, so reduce the palette instead
-            im = im.convert("RGBA").quantize(
-                colors=max(16, int(256 * q / 100)), method=2
-            )
-        return _save(im, f, q)
-
-    return _image_job(files, fn, "-compressed")
+    out = []
+    for name, original in files:
+        animation = _animated_image(name, original)
+        if animation:
+            fmt, frames, durations, loop = animation
+            im = frames[0]
+        else:
+            _, fmt, im = next(_open_images([(name, original)]))
+            frames, durations, loop = None, None, None
+        formats = [target] if target in ("jpeg", "png", "webp") else list(
+            dict.fromkeys([fmt if fmt in ("jpeg", "png", "webp") else "webp", "webp"])
+        )
+        candidates = []
+        for f in formats:
+            source_frames = frames or [im]
+            work_frames = []
+            for frame in source_frames:
+                work = frame.copy()
+                if f == "png" and q < 90:
+                    work = work.convert("RGBA").quantize(
+                        colors=max(16, int(256 * q / 100)), method=2
+                    )
+                work_frames.append(work)
+            if frames and f in ("gif", "png", "webp"):
+                result = _save_animation(work_frames, f, durations, loop, q)
+            else:
+                result = _save(work_frames[0], f, q)
+            candidates.append(result)
+        if target == "auto":
+            smaller = [candidate for candidate in candidates if len(candidate[0]) < len(original)]
+            if smaller:
+                data, ext, mime = min(smaller, key=lambda item: len(item[0]))
+            else:
+                source = FORMATS.get(fmt, FORMATS["png"])
+                data, ext, mime = original, source[1], source[2]
+        else:
+            data, ext, mime = min(candidates, key=lambda item: len(item[0]))
+        out.append((f"{_stem(name)}-compressed.{ext}", data, mime))
+    return _bundle(out)
 
 
 def img_convert(files, o):
     target = o.get("format", "png")
-    return _image_job(files, lambda im, fmt: _save(im, target, 92))
+    out = []
+    for name, original in files:
+        animation = _animated_image(name, original)
+        if animation and target in ("gif", "png", "webp"):
+            _, frames, durations, loop = animation
+            data, ext, mime = _save_animation(frames, target, durations, loop, 92)
+        else:
+            _, fmt, im = next(_open_images([(name, original)]))
+            data, ext, mime = _save(im, target, 92)
+        out.append((f"{_stem(name)}.{ext}", data, mime))
+    return _bundle(out)
 
 
 def img_resize(files, o):
@@ -691,7 +784,7 @@ S(
     "img-compress",
     "Image Compressor",
     "images",
-    "Make images smaller. Pick a quality and format.",
+    "Shrink images with automatic format selection; keeps the original when no smaller output is available.",
     img_compress,
     "image",
     True,
@@ -703,7 +796,7 @@ S(
             "select",
             "auto",
             [
-                ["auto", "Keep original"],
+                ["auto", "Auto (smallest file)"],
                 ["jpeg", "JPEG"],
                 ["webp", "WebP"],
                 ["png", "PNG"],
@@ -2369,6 +2462,7 @@ EXTRA_JS = r"""
 """
 
 JS = r"""
+const MAX_UPLOAD_BYTES=__MAX_UPLOAD_BYTES__;
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
@@ -2535,18 +2629,25 @@ async function serverTool(t){
   const handed=await takeFiles(); if(handed.length)add(handed);
   go.onclick=async()=>{
     go.disabled=true;go.textContent='Working…';res.innerHTML='';
+    const total=files.reduce((s,f)=>s+f.size,0);
+    if(total>MAX_UPLOAD_BYTES){res.innerHTML=`<div class="result err">The selected files exceed ConvertX ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB per-request limit.</div>`;return;}
     const fd=new FormData(); files.forEach(f=>fd.append('files',f));
     const o=readOpts(t.fields); Object.keys(o).forEach(k=>fd.append(k,o[k]));
     try{
       const r=await fetch('/api/'+t.id,{method:'POST',body:fd});
+      if(r.status===413){
+        let detail=''; try{const j=await r.clone().json();detail=j.error||''}catch{}
+        throw new Error(detail||`The server rejected this upload before ConvertX could process it. ConvertX allows up to ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB per request; if your files are smaller, your host or proxy may have a lower upload limit.`);
+      }
       if((r.headers.get('content-type')||'').includes('application/json')){
         const j=await r.json(); if(!r.ok||j.error)throw new Error(j.error||'That did not work.'); showJson(j);
       }else{
-        if(!r.ok)throw new Error(r.status===413?'That upload is too large (200 MB limit).':'That did not work.');
+        if(!r.ok)throw new Error('That did not work.');
         const blob=await r.blob(), name=decodeURIComponent(r.headers.get('X-Result-Name')||'result'), url=URL.createObjectURL(blob);
-        const orig=files.reduce((s,f)=>s+f.size,0), diff=orig?Math.round((1-blob.size/orig)*100):0;
+        const orig=files.reduce((s,f)=>s+f.size,0), delta=orig-blob.size;
+        const sizeNote=t.id.includes('compress')?(delta>0?` | ${((delta/orig)*100).toFixed(1)}% smaller | ${fmtSize(delta)} saved from ${fmtSize(orig)}`:delta<0?` | ${((-delta/orig)*100).toFixed(1)}% larger | ${fmtSize(-delta)} added to ${fmtSize(orig)}`:` | No size change (${fmtSize(orig)})`):'';
         let prev=''; if(blob.type.startsWith('image/'))prev=`<img src="${url}" alt="Preview of ${esc(name)}">`; else if(blob.type==='application/pdf')prev=`<iframe src="${url}" title="Preview of ${esc(name)}"></iframe>`;
-        res.innerHTML=`<div class="result"><b>${esc(name)}</b> · ${fmtSize(blob.size)}${t.id.match(/compress/)?` · ${diff>=0?diff+'% smaller':(-diff)+'% larger'} than the ${fmtSize(orig)} you added`:''}<div class="bar"><a class="btn primary" href="${url}" download="${esc(name)}">Download</a></div>${prev}</div>`;
+        res.innerHTML=`<div class="result"><b>${esc(name)}</b> | ${fmtSize(blob.size)}${sizeNote}<div class="bar"><a class="btn primary" href="${url}" download="${esc(name)}">Download</a></div>${prev}</div>`;
       }
     }catch(e){res.innerHTML=`<div class="result err">${esc(e.message)}</div>`}
     go.disabled=!files.length;go.textContent=t.cta;
@@ -2600,6 +2701,7 @@ def page(title, page_obj):
         .replace("__QUICK__", _json(QUICK))
         .replace("__PAGE__", _json(page_obj))
         .replace("__JS__", JS + "\n" + EXTRA_JS)
+        .replace("__MAX_UPLOAD_BYTES__", str(MAX_UPLOAD_BYTES))
     )
     return html
 
@@ -2642,6 +2744,9 @@ def api(tool_id):
     files = [f for f in files if f[1]]
     if not files:
         return jsonify(error="Add at least one file first."), 400
+    if sum(len(data) for _, data in files) > MAX_UPLOAD_BYTES:
+        limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+        return jsonify(error=f"Selected files exceed ConvertX's {limit_mb} MB total upload limit."), 413
     try:
         res = t["handler"](files, request.form.to_dict())
     except ToolError as e:
@@ -2661,6 +2766,12 @@ def api(tool_id):
         resp.headers["Cache-Control"] = "no-store"
         return resp
     return jsonify(res)
+
+
+@app.errorhandler(413)
+def upload_too_large(_):
+    limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+    return jsonify(error=f"Upload exceeds ConvertX {limit_mb} MB per-request limit. Some hosts apply a lower limit before the app receives the file."), 413
 
 
 @app.errorhandler(404)
