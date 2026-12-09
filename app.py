@@ -911,9 +911,9 @@ S(
 )
 S(
     "images-to-pdf",
-    "Images to PDF",
+    "Image to PDF Converter",
     "images",
-    "Combine images into one PDF, in the order listed.",
+    "Combine one or more images into a PDF, in the order listed.",
     images_to_pdf,
     "image",
     True,
@@ -1596,6 +1596,7 @@ TOOL_INDEX = {t["id"]: t for t in TOOLS}
 QUICK = [
     "img-compress",
     "img-convert",
+    "images-to-pdf",
     "pdf-merge",
     "pdf-split",
     "csv-analyzer",
