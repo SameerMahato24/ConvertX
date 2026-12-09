@@ -19,6 +19,9 @@ import io
 import json
 import os
 import re
+import threading
+import time
+import uuid
 import zipfile
 from collections import namedtuple
 from urllib.parse import quote
@@ -29,7 +32,11 @@ from PIL import Image, ImageOps, ExifTags
 from pypdf import PdfReader, PdfWriter
 
 app = Flask(__name__)
-MAX_UPLOAD_BYTES = 500 * 1024 * 1024
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 1024 * 1024
+UPLOAD_SESSION_TTL = 30 * 60
+UPLOAD_SESSIONS = {}
+UPLOAD_LOCK = threading.Lock()
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024  # allow multipart headers around a 200 MB payload
 
 File = namedtuple("File", "data name mime")
@@ -2630,11 +2637,32 @@ async function serverTool(t){
   go.onclick=async()=>{
     go.disabled=true;go.textContent='Working…';res.innerHTML='';
     const total=files.reduce((s,f)=>s+f.size,0);
-    if(total>MAX_UPLOAD_BYTES){res.innerHTML=`<div class="result err">The selected files exceed ConvertX ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB per-request limit.</div>`;return;}
-    const fd=new FormData(); files.forEach(f=>fd.append('files',f));
-    const o=readOpts(t.fields); Object.keys(o).forEach(k=>fd.append(k,o[k]));
+    if(total>MAX_UPLOAD_BYTES){res.innerHTML=`<div class="result err">The selected files exceed ConvertX ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB total upload limit.</div>`;go.disabled=!files.length;go.textContent=t.cta;return;}
+    const o=readOpts(t.fields);
+    let r=null, uploadId=null;
     try{
-      const r=await fetch('/api/'+t.id,{method:'POST',body:fd});
+      if(total<=2*1024*1024){
+        const fd=new FormData(); files.forEach(f=>fd.append('files',f));
+        Object.keys(o).forEach(k=>fd.append(k,o[k]));
+        r=await fetch('/api/'+t.id,{method:'POST',body:fd});
+      }else{
+        const start=await fetch('/api/'+t.id+'/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:files.map(f=>({name:f.name,size:f.size}))})});
+        const init=await start.json(); if(!start.ok)throw new Error(init.error||'Could not start this upload.');
+        uploadId=init.upload_id;
+        let sent=0;
+        for(let i=0;i<files.length;i++){
+          const f=files[i], count=Math.ceil(f.size/init.chunk_size);
+          for(let k=0;k<count;k++){
+            const chunk=f.slice(k*init.chunk_size,Math.min(f.size,(k+1)*init.chunk_size));
+            const cr=await fetch('/api/'+t.id+'/uploads/'+uploadId+'/'+i+'/'+k,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:chunk});
+            if(!cr.ok){let j={};try{j=await cr.json()}catch{}throw new Error(j.error||'A file chunk was rejected by the server. The hosting service may have a lower request limit.');}
+            sent+=chunk.size; go.textContent='Uploading '+fmtSize(sent)+' / '+fmtSize(total);
+          }
+        }
+        go.textContent='Processing...';
+        r=await fetch('/api/'+t.id+'/uploads/'+uploadId+'/finish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});
+        uploadId=null;
+      }
       if(r.status===413){
         let detail=''; try{const j=await r.clone().json();detail=j.error||''}catch{}
         throw new Error(detail||`The server rejected this upload before ConvertX could process it. ConvertX allows up to ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB per request; if your files are smaller, your host or proxy may have a lower upload limit.`);
@@ -2649,7 +2677,10 @@ async function serverTool(t){
         let prev=''; if(blob.type.startsWith('image/'))prev=`<img src="${url}" alt="Preview of ${esc(name)}">`; else if(blob.type==='application/pdf')prev=`<iframe src="${url}" title="Preview of ${esc(name)}"></iframe>`;
         res.innerHTML=`<div class="result"><b>${esc(name)}</b> | ${fmtSize(blob.size)}${sizeNote}<div class="bar"><a class="btn primary" href="${url}" download="${esc(name)}">Download</a></div>${prev}</div>`;
       }
-    }catch(e){res.innerHTML=`<div class="result err">${esc(e.message)}</div>`}
+    }catch(e){
+      if(uploadId)fetch('/api/'+t.id+'/uploads/'+uploadId,{method:'DELETE'}).catch(()=>{});
+      res.innerHTML=`<div class="result err">${esc(e.message)}</div>`
+    }
     go.disabled=!files.length;go.textContent=t.cta;
   };
   function showJson(j){
@@ -2732,40 +2763,139 @@ def tool(tool_id):
     return page(t["name"], {"type": "tool", "id": tool_id})
 
 
-@app.post("/api/<tool_id>")
-def api(tool_id):
+def _process_files(tool_id, files, options):
     t = TOOL_INDEX.get(tool_id)
     if not t or t["kind"] != "server":
         abort(404)
-    files = [
-        (os.path.basename(f.filename or "file"), f.read())
-        for f in request.files.getlist("files")
-    ]
-    files = [f for f in files if f[1]]
+    files = [(os.path.basename(name), data) for name, data in files if data]
     if not files:
         return jsonify(error="Add at least one file first."), 400
     if sum(len(data) for _, data in files) > MAX_UPLOAD_BYTES:
         limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
         return jsonify(error=f"Selected files exceed ConvertX's {limit_mb} MB total upload limit."), 413
     try:
-        res = t["handler"](files, request.form.to_dict())
+        result = t["handler"](files, options)
     except ToolError as e:
         return jsonify(error=str(e)), 400
     except Exception:
         app.logger.exception("Tool %s failed", tool_id)
-        return (
-            jsonify(
-                error="Something went wrong while processing that file. Check that it isn’t damaged."
-            ),
-            500,
-        )
-    if isinstance(res, File):
-        resp = make_response(res.data)
-        resp.headers["Content-Type"] = res.mime
-        resp.headers["X-Result-Name"] = quote(res.name)
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
-    return jsonify(res)
+        return jsonify(error="Something went wrong while processing that file. Check that it isn't damaged."), 500
+    if isinstance(result, File):
+        response = make_response(result.data)
+        response.headers["Content-Type"] = result.mime
+        response.headers["X-Result-Name"] = quote(result.name)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    return jsonify(result)
+
+
+def _expire_upload_sessions(now=None):
+    now = now or time.time()
+    expired = [key for key, value in UPLOAD_SESSIONS.items() if now - value["updated"] > UPLOAD_SESSION_TTL]
+    for key in expired:
+        UPLOAD_SESSIONS.pop(key, None)
+
+
+@app.post("/api/<tool_id>")
+def api(tool_id):
+    files = [
+        (os.path.basename(f.filename or "file"), f.read())
+        for f in request.files.getlist("files")
+    ]
+    return _process_files(tool_id, files, request.form.to_dict())
+
+
+@app.post("/api/<tool_id>/uploads")
+def start_upload(tool_id):
+    tool = TOOL_INDEX.get(tool_id)
+    if not tool or tool["kind"] != "server":
+        abort(404)
+    payload = request.get_json(silent=True) or {}
+    entries = payload.get("files")
+    if not isinstance(entries, list) or not entries or len(entries) > 100:
+        return jsonify(error="Choose between 1 and 100 files."), 400
+    if not tool["multiple"] and len(entries) > 1:
+        return jsonify(error="This tool accepts one file at a time."), 400
+    metadata = []
+    total = 0
+    for item in entries:
+        try:
+            name = os.path.basename(str(item.get("name", "file")).replace("\\", "/")) or "file"
+            size = int(item.get("size", -1))
+        except (AttributeError, TypeError, ValueError):
+            return jsonify(error="The upload details are invalid."), 400
+        if size <= 0:
+            return jsonify(error="One of the selected files is empty."), 400
+        total += size
+        metadata.append({"name": name, "size": size, "chunks": [], "received": 0})
+    if total > MAX_UPLOAD_BYTES:
+        limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+        return jsonify(error=f"Selected files exceed ConvertX's {limit_mb} MB total upload limit."), 413
+    now = time.time()
+    with UPLOAD_LOCK:
+        _expire_upload_sessions(now)
+        reserved = sum(session["total"] for session in UPLOAD_SESSIONS.values())
+        if len(UPLOAD_SESSIONS) >= 8 or reserved + total > MAX_UPLOAD_BYTES:
+            return jsonify(error="The upload queue is busy. Wait a moment and try again."), 429
+        upload_id = uuid.uuid4().hex
+        UPLOAD_SESSIONS[upload_id] = {"tool": tool_id, "files": metadata, "total": total, "updated": now}
+    return jsonify(upload_id=upload_id, chunk_size=UPLOAD_CHUNK_BYTES)
+
+
+@app.route("/api/<tool_id>/uploads/<upload_id>/<int:file_index>/<int:chunk_index>", methods=["POST", "PUT"])
+def receive_upload_chunk(tool_id, upload_id, file_index, chunk_index):
+    if request.content_length and request.content_length > UPLOAD_CHUNK_BYTES:
+        return jsonify(error="The upload chunk has an invalid size."), 400
+    chunk = request.stream.read(UPLOAD_CHUNK_BYTES + 1)
+    if not chunk or len(chunk) > UPLOAD_CHUNK_BYTES:
+        return jsonify(error="The upload chunk has an invalid size."), 400
+    with UPLOAD_LOCK:
+        session = UPLOAD_SESSIONS.get(upload_id)
+        if session and time.time() - session["updated"] > UPLOAD_SESSION_TTL:
+            UPLOAD_SESSIONS.pop(upload_id, None)
+            session = None
+        if not session or session["tool"] != tool_id:
+            return jsonify(error="This upload expired. Start it again."), 404
+        if not 0 <= file_index < len(session["files"]):
+            return jsonify(error="The upload file index is invalid."), 400
+        current = session["files"][file_index]
+        expected_count = (current["size"] + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES
+        expected_size = min(UPLOAD_CHUNK_BYTES, current["size"] - chunk_index * UPLOAD_CHUNK_BYTES)
+        if not 0 <= chunk_index < expected_count or chunk_index != len(current["chunks"]):
+            return jsonify(error="The upload chunks arrived out of order."), 409
+        if len(chunk) != expected_size:
+            return jsonify(error="An upload chunk was incomplete. Please retry."), 400
+        current["chunks"].append(chunk)
+        current["received"] += len(chunk)
+        session["updated"] = time.time()
+        received = current["received"]
+    return jsonify(received=received, total=current["size"])
+
+
+@app.post("/api/<tool_id>/uploads/<upload_id>/finish")
+def finish_upload(tool_id, upload_id):
+    with UPLOAD_LOCK:
+        session = UPLOAD_SESSIONS.get(upload_id)
+        if session and time.time() - session["updated"] > UPLOAD_SESSION_TTL:
+            UPLOAD_SESSIONS.pop(upload_id, None)
+            session = None
+        if not session or session["tool"] != tool_id:
+            return jsonify(error="This upload expired. Start it again."), 404
+        if any(file["received"] != file["size"] for file in session["files"]):
+            return jsonify(error="The upload is incomplete. Send all chunks and try again."), 400
+        files = [(file["name"], b"".join(file["chunks"])) for file in session["files"]]
+        UPLOAD_SESSIONS.pop(upload_id, None)
+    options = request.get_json(silent=True) or {}
+    return _process_files(tool_id, files, options)
+
+
+@app.delete("/api/<tool_id>/uploads/<upload_id>")
+def cancel_upload(tool_id, upload_id):
+    with UPLOAD_LOCK:
+        session = UPLOAD_SESSIONS.get(upload_id)
+        if session and session["tool"] == tool_id:
+            UPLOAD_SESSIONS.pop(upload_id, None)
+    return "", 204
 
 
 @app.errorhandler(413)
