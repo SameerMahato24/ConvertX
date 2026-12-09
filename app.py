@@ -1954,6 +1954,8 @@ input[type=text],input[type=number],input[type=password],input[type=search],sele
 
 
 /* Refined interface: compact mobile header, clearer surfaces, and restrained motion */
+.site-footer{grid-column:2;justify-self:center;width:100%;max-width:1240px;display:flex;justify-content:center;padding:18px clamp(20px,5vw,72px) 30px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;letter-spacing:.01em}
+.site-footer strong{color:var(--ink);font-weight:700}
 .menu-toggle{display:none;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;min-height:42px;padding:8px 11px;transition:background .18s,border-color .18s,transform .18s}
 .menu-toggle:hover{border-color:var(--accent);background:var(--panel2)}
 .menu-bars{display:flex;flex-direction:column;gap:4px;width:17px}
@@ -1989,6 +1991,7 @@ input[type=text],input[type=number],input[type=password],input[type=search],sele
   .side.nav-open .theme-box{display:flex;animation:menu-in .2s ease both}
   .theme-row{width:100%;gap:10px}.theme-label{font-size:11px}.swatch{width:20px;height:20px}
   main{padding:30px 18px 64px}
+  .site-footer{grid-column:1;padding:17px 18px calc(22px + env(safe-area-inset-bottom));font-size:12px}
   main>h1{font-size:clamp(34px,8vw,52px);line-height:1.04}
   main>.lede{font-size:16px;line-height:1.6}
   .hero-bg{height:420px;opacity:.45}
@@ -2809,6 +2812,7 @@ SHELL = """<!doctype html>
   <nav id="nav" aria-label="Tool categories"></nav>
 </aside>
 <main id="app"></main>
+<footer class="site-footer"><span>Developed by <strong>Sameer Mahato</strong></span></footer>
 <div id="pal" hidden role="dialog" aria-label="Search tools"><div class="pbox"><input id="pin" type="text" placeholder="Search tools…" autocomplete="off" aria-label="Search tools"><ul id="plist"></ul></div></div>
 <script>
 const TOOLS=__TOOLS__, CATS=__CATS__, QUICK=__QUICK__, PAGE=__PAGE__;
