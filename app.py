@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ConvertX - a self-hosted toolbox website (images, PDFs, data, developer, text, utilities).
+PocketKit - a self-hosted toolbox website (images, PDFs, data, developer, text, utilities).
 
 Run:
     pip install -r requirements.txt
@@ -1729,7 +1729,7 @@ th{color:var(--muted);font-weight:600}
 
 # ---- Enhancements: extra graphics, animations, colours & interactive UI
 EXTRA_CSS = r"""
-/* ===================== ConvertX enhancements ===================== */
+/* ===================== PocketKit enhancements ===================== */
 @view-transition{navigation:auto}
 main{position:relative}
 main>*:not(.hero-bg){position:relative;z-index:1}
@@ -1918,7 +1918,7 @@ main>h1.has-ico .ico svg,.row h1 .ico svg,.cat-banner h1 .ico svg{width:24px;hei
 }
 @media(max-width:820px){.hero-bg{height:440px}.card{padding-left:62px}}
 
-/* ConvertX visual refresh: calmer surfaces, clearer hierarchy, stronger touch targets */
+/* PocketKit visual refresh: calmer surfaces, clearer hierarchy, stronger touch targets */
 :root{--bg:#f5f7fb;--panel:#fff;--panel2:#f8faff;--ink:#17233c;--muted:#53627a;--line:#e0e6f0;--accent:#315efb;--accent2:#7546e8;--soft:#eaf0ff;--on:#fff}
 :root[data-theme="dark"]{--bg:#0d1423;--panel:#131d30;--panel2:#18243a;--ink:#eef3ff;--muted:#a3b0c7;--line:#273650;--soft:#202f55;--on:#10182a}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1423;--panel:#131d30;--panel2:#18243a;--ink:#eef3ff;--muted:#a3b0c7;--line:#273650;--soft:#202f55;--on:#10182a}}
@@ -2630,7 +2630,7 @@ function home(){
   $('#app').innerHTML=`<h1>Make file work feel effortless.</h1>
   <p class="lede">Convert, clean, and create with ${TOOLS.length} focused tools for images, PDFs, data, text, and everyday tasks.</p>
   <label class="drop" id="drop"><input type="file" id="hf" multiple hidden><b>Drop files to get started</b><span>or click to browse your device</span></label>
-  <div class="trust-row" aria-label="How ConvertX handles your files"><span><i></i>Temporary processing</span><span><i></i>Uploads expire after 30 minutes</span><span><i></i>Free to use</span></div>
+  <div class="trust-row" aria-label="How PocketKit handles your files"><span><i></i>Temporary processing</span><span><i></i>Uploads expire after 30 minutes</span><span><i></i>Free to use</span></div>
   <div id="matches"></div>
   <div class="chips">${quick.map(t=>`<a class="chip" href="/tools/${t.id}/">${esc(t.name)}</a>`).join('')}</div>
   ${fv.length?`<h2>Favorites</h2>${grid(fv)}`:''}
@@ -2721,7 +2721,7 @@ async function serverTool(t){
   go.onclick=async()=>{
     go.disabled=true;go.textContent='Working…';res.innerHTML='';
     const total=files.reduce((s,f)=>s+f.size,0);
-    if(total>MAX_UPLOAD_BYTES){res.innerHTML=`<div class="result err">The selected files exceed ConvertX ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB total upload limit.</div>`;go.disabled=!files.length;go.textContent=t.cta;return;}
+    if(total>MAX_UPLOAD_BYTES){res.innerHTML=`<div class="result err">The selected files exceed PocketKit ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB total upload limit.</div>`;go.disabled=!files.length;go.textContent=t.cta;return;}
     const o=readOpts(t.fields);
     let r=null, uploadId=null, resultId=null;
     try{
@@ -2764,7 +2764,7 @@ async function serverTool(t){
       }
       if(r.status===413){
         let detail=''; try{const j=await r.clone().json();detail=j.error||''}catch{}
-        throw new Error(detail||`Your server rejected the upload or converted file transfer. ConvertX allows up to ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB total, but the host may apply a lower per-request upload or download limit.`);
+        throw new Error(detail||`Your server rejected the upload or converted file transfer. PocketKit allows up to ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB total, but the host may apply a lower per-request upload or download limit.`);
       }
       if((r.headers.get('content-type')||'').includes('application/json')){
         const j=await r.json(); if(!r.ok||j.error)throw new Error(j.error||'That did not work.'); showJson(j);
@@ -2792,7 +2792,7 @@ async function serverTool(t){
   paint();
 }
 function toolPage(){
-  const t=byId[PAGE.id]; document.title=t.name+' · ConvertX';
+  const t=byId[PAGE.id]; document.title=t.name+' · PocketKit';
   store.set('pk.recent',[t.id,...recent().filter(x=>x!==t.id)].slice(0,12));
   return t.kind==='client'?clientTool(t):serverTool(t);
 }
@@ -2806,7 +2806,7 @@ SHELL = """<!doctype html>
 <title>__TITLE__</title><script>(function(){try{var t=JSON.parse(localStorage.getItem('pk.theme'));if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})()</script><style>__CSS__</style></head>
 <body>
 <aside class="side">
-  <a class="brand" href="/" aria-label="ConvertX home"><span class="mark"></span>ConvertX</a>
+  <a class="brand" href="/" aria-label="PocketKit home"><span class="mark"></span>PocketKit</a>
   <button class="sbtn" id="openSearch" type="button">Search tools <kbd id="kbd">Ctrl K</kbd></button>
   <button class="menu-toggle" id="menuToggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="nav"><span class="menu-bars" aria-hidden="true"><i></i><i></i><i></i></span><span>Menu</span></button>
   <nav id="nav" aria-label="Tool categories"></nav>
@@ -2827,7 +2827,7 @@ def _json(obj):
 
 def page(title, page_obj):
     html = (
-        SHELL.replace("__TITLE__", title + " · ConvertX")
+        SHELL.replace("__TITLE__", title + " · PocketKit")
         .replace("__CSS__", CSS + "\n" + EXTRA_CSS)
         .replace("__TOOLS__", _json(public_tools()))
         .replace("__CATS__", _json(CATEGORIES))
@@ -2876,7 +2876,7 @@ def _process_files(tool_id, files, options):
         return jsonify(error="Add at least one file first."), 400
     if sum(len(data) for _, data in files) > MAX_UPLOAD_BYTES:
         limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
-        return jsonify(error=f"Selected files exceed ConvertX's {limit_mb} MB total upload limit."), 413
+        return jsonify(error=f"Selected files exceed PocketKit's {limit_mb} MB total upload limit."), 413
     try:
         result = t["handler"](files, options)
     except ToolError as e:
@@ -2984,7 +2984,7 @@ def start_upload(tool_id):
         metadata.append({"name": name, "size": size, "received": 0})
     if total > MAX_UPLOAD_BYTES:
         limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
-        return jsonify(error=f"Selected files exceed ConvertX's {limit_mb} MB total upload limit."), 413
+        return jsonify(error=f"Selected files exceed PocketKit's {limit_mb} MB total upload limit."), 413
 
     os.makedirs(os.path.join(TRANSFER_ROOT, "uploads"), exist_ok=True)
     os.makedirs(os.path.join(TRANSFER_ROOT, "results"), exist_ok=True)
@@ -3136,7 +3136,7 @@ def cancel_upload(tool_id, upload_id):
 @app.errorhandler(413)
 def upload_too_large(_):
     limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
-    return jsonify(error=f"Upload exceeds ConvertX {limit_mb} MB per-request limit. Some hosts apply a lower limit before the app receives the file."), 413
+    return jsonify(error=f"Upload exceeds PocketKit {limit_mb} MB per-request limit. Some hosts apply a lower limit before the app receives the file."), 413
 
 
 @app.errorhandler(404)
@@ -3145,5 +3145,5 @@ def not_found(_):
 
 
 if __name__ == "__main__":
-    print(f"ConvertX is running with {len(TOOLS)} tools -> http://127.0.0.1:5000")
+    print(f"PocketKit is running with {len(TOOLS)} tools -> http://127.0.0.1:5000")
     app.run(host="127.0.0.1", port=5000, debug=False)
