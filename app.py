@@ -29,7 +29,7 @@ from PIL import Image, ImageOps, ExifTags
 from pypdf import PdfReader, PdfWriter
 
 app = Flask(__name__)
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024  # allow multipart headers around a 200 MB payload
 
 File = namedtuple("File", "data name mime")
