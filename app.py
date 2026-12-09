@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pocketkit - a self-hosted toolbox website (images, PDFs, data, developer, text, utilities).
+ConvertX - a self-hosted toolbox website (images, PDFs, data, developer, text, utilities).
 
 Run:
     pip install -r requirements.txt
@@ -1626,7 +1626,7 @@ th{color:var(--muted);font-weight:600}
 
 # ---- Enhancements: extra graphics, animations, colours & interactive UI
 EXTRA_CSS = r"""
-/* ===================== Pocketkit enhancements ===================== */
+/* ===================== ConvertX enhancements ===================== */
 @view-transition{navigation:auto}
 main{position:relative}
 main>*:not(.hero-bg){position:relative;z-index:1}
@@ -1814,6 +1814,41 @@ main>h1.has-ico .ico svg,.row h1 .ico svg,.cat-banner h1 .ico svg{width:24px;hei
   .okmark .c,.okmark .t{stroke-dashoffset:0!important}
 }
 @media(max-width:820px){.hero-bg{height:440px}.card{padding-left:62px}}
+
+/* ConvertX visual refresh: calmer surfaces, clearer hierarchy, stronger touch targets */
+:root{--bg:#f5f7fb;--panel:#fff;--panel2:#f8faff;--ink:#17233c;--muted:#53627a;--line:#e0e6f0;--accent:#315efb;--accent2:#7546e8;--soft:#eaf0ff;--on:#fff}
+:root[data-theme="dark"]{--bg:#0d1423;--panel:#131d30;--panel2:#18243a;--ink:#eef3ff;--muted:#a3b0c7;--line:#273650;--soft:#202f55;--on:#10182a}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1423;--panel:#131d30;--panel2:#18243a;--ink:#eef3ff;--muted:#a3b0c7;--line:#273650;--soft:#202f55;--on:#10182a}}
+body{grid-template-columns:260px minmax(0,1fr);font-family:Inter,"Segoe UI",system-ui,sans-serif;letter-spacing:-.008em}
+.side{padding:24px 16px 18px;background:color-mix(in srgb,var(--panel) 94%,var(--accent) 6%);box-shadow:8px 0 32px -30px rgba(23,35,60,.3)}
+.brand{font-size:21px;margin:0 8px 22px}.mark{width:30px;height:30px;border-radius:10px}
+.sbtn{padding:10px 12px;border-radius:12px;background:var(--panel);font-size:14px}
+nav{gap:4px}nav a{padding:9px 11px;border-radius:11px;font-size:14px}nav a.on{background:var(--soft);color:var(--accent)}
+main{max-width:1240px;padding:clamp(30px,5vw,64px) clamp(20px,5vw,72px) 96px}
+main>h1{max-width:780px;font-size:clamp(38px,6vw,66px);line-height:1.02;letter-spacing:-.055em}
+main>.lede{max-width:58ch;font-size:17px;line-height:1.65;margin-bottom:28px}
+.hero-hint{background:color-mix(in srgb,var(--panel) 72%,var(--soft));font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.hero-bg{height:660px;opacity:.62;-webkit-mask-image:linear-gradient(#000 38%,transparent 82%);mask-image:linear-gradient(#000 38%,transparent 82%)}
+.drop{min-height:244px;border:1.5px dashed color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:22px;background:color-mix(in srgb,var(--panel) 88%,var(--soft));box-shadow:0 22px 65px -42px color-mix(in srgb,var(--accent) 50%,transparent);gap:9px}
+.drop:hover{border-color:var(--accent);background:color-mix(in srgb,var(--panel) 76%,var(--soft));transform:translateY(-2px)}
+.drop b{font-size:24px;letter-spacing:-.035em}.drop span{font-size:14px}
+.trust-row{display:flex;flex-wrap:wrap;gap:10px 24px;margin:15px 4px 28px;color:var(--muted);font-size:13px}
+.trust-row span{display:flex;align-items:center;gap:8px}.trust-row i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 16%,transparent)}
+#matches{margin-top:22px}.chips{gap:9px}.chip{padding:9px 15px;border-radius:12px}
+h2{margin-top:46px;font-size:22px;letter-spacing:-.035em}.sub{font-size:14px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:14px}
+.card{min-height:102px;padding:18px 16px 17px 70px;border-radius:17px;background:var(--panel);box-shadow:0 7px 22px -20px rgba(23,35,60,.4)}
+.card .ico{left:16px;top:19px}.card .cat{font-size:10px;letter-spacing:.07em}.card a{font-size:15px}.card p{margin-top:5px;line-height:1.45}
+.cat-banner{padding:30px 32px;border-radius:22px}.cat-banner h1{font-size:clamp(34px,5vw,54px)}
+.btn{min-height:42px;padding:10px 17px;border-radius:12px}.btn.primary{box-shadow:0 9px 24px -16px var(--accent)}
+.privacy-note{align-self:center;color:var(--muted);font-size:13px}.files li{padding:11px 13px;border-radius:12px}.result{border-radius:16px;box-shadow:0 10px 30px -24px rgba(23,35,60,.35)}
+input[type=text],input[type=number],input[type=password],input[type=search],select,textarea{border-radius:12px;padding:11px 12px}
+.f{gap:6px}.opts{gap:14px 18px}
+#pal .pbox{border-radius:18px}.pbox input{padding:17px 18px}
+@media(max-width:820px){body{grid-template-columns:minmax(0,1fr)}.side{position:sticky;top:0;z-index:30;height:auto;padding:10px 14px 8px;border-bottom:1px solid var(--line);box-shadow:0 8px 22px -24px rgba(23,35,60,.4)}.brand{font-size:19px;margin:0 5px 9px}.mark{width:26px;height:26px}.sbtn{max-width:420px;margin:0 0 8px}nav{padding-bottom:3px}nav a{padding:7px 10px}.theme-box{margin-top:8px;padding-top:8px;gap:8px}.theme-row{gap:10px}.side .swatches{gap:5px}.swatch{width:19px;height:19px}main{padding:32px 18px 64px}main>h1{font-size:clamp(36px,10vw,54px)}main>.lede{font-size:16px}.drop{min-height:205px}.trust-row{gap:10px 16px}.card{padding-left:66px}.privacy-note{width:100%;font-size:12px}}
+@media(max-width:520px){.theme-box{justify-content:flex-start}.theme-row{width:100%;justify-content:space-between}.theme-label{font-size:11px}.cpill{font-size:12px;padding:6px 9px}.filter-wrap{min-width:100%;max-width:none}.toolbar>.btn{width:100%}.drop b{font-size:21px}.trust-row{font-size:12px}.cat-banner{padding:22px 18px}.cat-banner h1{font-size:34px}}
+@media(hover:none){.card:hover{transform:none;box-shadow:none}.drop:hover{transform:none}}
+
 """
 
 EXTRA_JS = r"""
@@ -2407,9 +2442,10 @@ function matchTools(files){
 }
 function home(){
   const quick=QUICK.map(id=>byId[id]).filter(Boolean), fv=favs().map(i=>byId[i]).filter(Boolean), rc=recent().map(i=>byId[i]).filter(Boolean).slice(0,6);
-  $('#app').innerHTML=`<h1>Drop a file. Pick the tool.</h1>
-  <p class="lede">${TOOLS.length} tools for images, PDFs, data and text. File tools run in Python on this computer, and nothing is kept after you download the result.</p>
-  <label class="drop" id="drop"><input type="file" id="hf" multiple hidden><b>Drop files here</b><span>or click to choose. Images, PDFs, CSV, ZIP, or anything else.</span></label>
+  $('#app').innerHTML=`<h1>Make file work feel effortless.</h1>
+  <p class="lede">Convert, clean, and create with ${TOOLS.length} focused tools for images, PDFs, data, text, and everyday tasks.</p>
+  <label class="drop" id="drop"><input type="file" id="hf" multiple hidden><b>Drop files to get started</b><span>or click to browse your device</span></label>
+  <div class="trust-row" aria-label="How ConvertX handles your files"><span><i></i>Runs on this device</span><span><i></i>Files are not stored</span><span><i></i>Free to use</span></div>
   <div id="matches"></div>
   <div class="chips">${quick.map(t=>`<a class="chip" href="/tools/${t.id}/">${esc(t.name)}</a>`).join('')}</div>
   ${fv.length?`<h2>Favorites</h2>${grid(fv)}`:''}
@@ -2481,7 +2517,7 @@ async function serverTool(t){
   let files=[];
   $('#app').innerHTML=toolHead(t)+`<label class="drop" id="drop" style="min-height:130px"><input type="file" id="pick" ${t.multiple?'multiple':''} accept="${esc(t.accept_attr)}" hidden><b>${t.multiple?'Add files':'Add a file'}</b><span>Drop here or click to choose${t.accept_attr?'':'. Any type works.'}</span></label>
   <ul class="files" id="list"></ul><div class="opts">${t.fields.map(field).join('')}</div>
-  <div class="bar"><button class="btn primary" id="go" disabled>${esc(t.cta)}</button></div><div id="res" aria-live="polite"></div>`;
+  <div class="bar"><button class="btn primary" id="go" disabled>${esc(t.cta)}</button><span class="privacy-note">Your files are processed on this device and are not stored.</span></div><div id="res" aria-live="polite"></div>`;
   const list=$('#list'), go=$('#go'), res=$('#res'), drop=$('#drop'), pick=$('#pick');
   function paint(){
     list.innerHTML=files.map((f,i)=>`<li><span>${esc(f.name)}</span><small>${fmtSize(f.size)}</small>${t.multiple&&files.length>1?`<button data-m="${i},-1" aria-label="Move up">↑</button><button data-m="${i},1" aria-label="Move down">↓</button>`:''}<button data-r="${i}" aria-label="Remove">✕</button></li>`).join('');
@@ -2524,7 +2560,7 @@ async function serverTool(t){
   paint();
 }
 function toolPage(){
-  const t=byId[PAGE.id]; document.title=t.name+' · Pocketkit';
+  const t=byId[PAGE.id]; document.title=t.name+' · ConvertX';
   store.set('pk.recent',[t.id,...recent().filter(x=>x!==t.id)].slice(0,12));
   return t.kind==='client'?clientTool(t):serverTool(t);
 }
@@ -2538,7 +2574,7 @@ SHELL = """<!doctype html>
 <title>__TITLE__</title><script>(function(){try{var t=JSON.parse(localStorage.getItem('pk.theme'));if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})()</script><style>__CSS__</style></head>
 <body>
 <aside class="side">
-  <a class="brand" href="/"><span class="mark"></span>Pocketkit</a>
+  <a class="brand" href="/" aria-label="ConvertX home"><span class="mark"></span>ConvertX</a>
   <button class="sbtn" id="openSearch" type="button">Search tools <kbd id="kbd">Ctrl K</kbd></button>
   <nav id="nav" aria-label="Tool categories"></nav>
 </aside>
@@ -2557,7 +2593,7 @@ def _json(obj):
 
 def page(title, page_obj):
     html = (
-        SHELL.replace("__TITLE__", title + " · Pocketkit")
+        SHELL.replace("__TITLE__", title + " · ConvertX")
         .replace("__CSS__", CSS + "\n" + EXTRA_CSS)
         .replace("__TOOLS__", _json(public_tools()))
         .replace("__CATS__", _json(CATEGORIES))
@@ -2633,5 +2669,5 @@ def not_found(_):
 
 
 if __name__ == "__main__":
-    print(f"Pocketkit is running with {len(TOOLS)} tools -> http://127.0.0.1:5000")
+    print(f"ConvertX is running with {len(TOOLS)} tools -> http://127.0.0.1:5000")
     app.run(host="127.0.0.1", port=5000, debug=False)
