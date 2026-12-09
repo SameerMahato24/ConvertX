@@ -9,7 +9,7 @@ Run:
 How it works
   * Text/developer/utility tools run in your browser (JavaScript, defined below as small snippets).
   * File tools (images, PDF, CSV, ZIP) run in Python on YOUR machine via /api/<tool-id>.
-  * Nothing is stored: uploads are processed in memory and never written to disk.
+  * Upload chunks and large results are buffered in a temporary directory, then removed after use or expiration.
 
 To add a tool, append one line to TOOLS using C(...) (browser) or S(...) (Python).
 """
@@ -19,6 +19,8 @@ import io
 import json
 import os
 import re
+import shutil
+import tempfile
 import threading
 import time
 import uuid
@@ -35,8 +37,7 @@ app = Flask(__name__)
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 UPLOAD_CHUNK_BYTES = 512 * 1024
 UPLOAD_SESSION_TTL = 30 * 60
-UPLOAD_SESSIONS = {}
-RESULT_SESSIONS = {}
+TRANSFER_ROOT = os.environ.get("CONVERTX_TRANSFER_DIR", os.path.join(tempfile.gettempdir(), "convertx-transfer"))
 UPLOAD_LOCK = threading.Lock()
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024  # allow multipart headers around a 200 MB payload
 
@@ -2548,7 +2549,7 @@ function home(){
   $('#app').innerHTML=`<h1>Make file work feel effortless.</h1>
   <p class="lede">Convert, clean, and create with ${TOOLS.length} focused tools for images, PDFs, data, text, and everyday tasks.</p>
   <label class="drop" id="drop"><input type="file" id="hf" multiple hidden><b>Drop files to get started</b><span>or click to browse your device</span></label>
-  <div class="trust-row" aria-label="How ConvertX handles your files"><span><i></i>Runs on this device</span><span><i></i>Files are not stored</span><span><i></i>Free to use</span></div>
+  <div class="trust-row" aria-label="How ConvertX handles your files"><span><i></i>Temporary processing</span><span><i></i>Uploads expire after 30 minutes</span><span><i></i>Free to use</span></div>
   <div id="matches"></div>
   <div class="chips">${quick.map(t=>`<a class="chip" href="/tools/${t.id}/">${esc(t.name)}</a>`).join('')}</div>
   ${fv.length?`<h2>Favorites</h2>${grid(fv)}`:''}
@@ -2620,7 +2621,7 @@ async function serverTool(t){
   let files=[];
   $('#app').innerHTML=toolHead(t)+`<label class="drop" id="drop" style="min-height:130px"><input type="file" id="pick" ${t.multiple?'multiple':''} accept="${esc(t.accept_attr)}" hidden><b>${t.multiple?'Add files':'Add a file'}</b><span>Drop here or click to choose${t.accept_attr?'':'. Any type works.'}</span></label>
   <ul class="files" id="list"></ul><div class="opts">${t.fields.map(field).join('')}</div>
-  <div class="bar"><button class="btn primary" id="go" disabled>${esc(t.cta)}</button><span class="privacy-note">Your files are processed on this device and are not stored.</span></div><div id="res" aria-live="polite"></div>`;
+  <div class="bar"><button class="btn primary" id="go" disabled>${esc(t.cta)}</button><span class="privacy-note">Files are temporarily buffered during conversion and removed after download or expiration.</span></div><div id="res" aria-live="polite"></div>`;
   const list=$('#list'), go=$('#go'), res=$('#res'), drop=$('#drop'), pick=$('#pick');
   function paint(){
     list.innerHTML=files.map((f,i)=>`<li><span>${esc(f.name)}</span><small>${fmtSize(f.size)}</small>${t.multiple&&files.length>1?`<button data-m="${i},-1" aria-label="Move up">↑</button><button data-m="${i},1" aria-label="Move down">↓</button>`:''}<button data-r="${i}" aria-label="Remove">✕</button></li>`).join('');
@@ -2809,14 +2810,62 @@ def _process_files(tool_id, files, options):
     return jsonify(result)
 
 
+def _transfer_dir(kind, transfer_id):
+    if not re.fullmatch(r"[0-9a-f]{32}", transfer_id or ""):
+        return None
+    return os.path.join(TRANSFER_ROOT, kind, transfer_id)
+
+
+def _transfer_metadata(kind, transfer_id):
+    directory = _transfer_dir(kind, transfer_id)
+    if not directory:
+        return None
+    try:
+        with open(os.path.join(directory, "metadata.json"), encoding="utf-8") as stream:
+            return json.load(stream)
+    except (OSError, ValueError):
+        return None
+
+
+def _write_transfer_metadata(directory, metadata):
+    os.makedirs(directory, exist_ok=True)
+    temporary = os.path.join(directory, "metadata-" + uuid.uuid4().hex + ".tmp")
+    with open(temporary, "w", encoding="utf-8") as stream:
+        json.dump(metadata, stream)
+    os.replace(temporary, os.path.join(directory, "metadata.json"))
+
+
+def _remove_transfer(kind, transfer_id):
+    directory = _transfer_dir(kind, transfer_id)
+    if directory:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def _transfer_entries(kind):
+    root = os.path.join(TRANSFER_ROOT, kind)
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return []
+    return [(name, _transfer_metadata(kind, name)) for name in names]
+
+
 def _expire_upload_sessions(now=None):
     now = now or time.time()
-    expired = [key for key, value in UPLOAD_SESSIONS.items() if now - value["updated"] > UPLOAD_SESSION_TTL]
-    for key in expired:
-        UPLOAD_SESSIONS.pop(key, None)
-    expired_results = [key for key, value in RESULT_SESSIONS.items() if now - value["updated"] > UPLOAD_SESSION_TTL]
-    for key in expired_results:
-        RESULT_SESSIONS.pop(key, None)
+    for kind in ("uploads", "results"):
+        root = os.path.join(TRANSFER_ROOT, kind)
+        try:
+            names = os.listdir(root)
+        except OSError:
+            continue
+        for name in names:
+            directory = _transfer_dir(kind, name)
+            if not directory or not os.path.isdir(directory):
+                continue
+            metadata = _transfer_metadata(kind, name)
+            updated = metadata.get("updated", 0) if metadata else os.path.getmtime(directory)
+            if now - updated > UPLOAD_SESSION_TTL:
+                _remove_transfer(kind, name)
 
 
 @app.post("/api/<tool_id>")
@@ -2839,8 +2888,7 @@ def start_upload(tool_id):
         return jsonify(error="Choose between 1 and 100 files."), 400
     if not tool["multiple"] and len(entries) > 1:
         return jsonify(error="This tool accepts one file at a time."), 400
-    metadata = []
-    total = 0
+    metadata, total = [], 0
     for item in entries:
         try:
             name = os.path.basename(str(item.get("name", "file")).replace("\\", "/")) or "file"
@@ -2850,18 +2898,24 @@ def start_upload(tool_id):
         if size <= 0:
             return jsonify(error="One of the selected files is empty."), 400
         total += size
-        metadata.append({"name": name, "size": size, "chunks": [], "received": 0})
+        metadata.append({"name": name, "size": size, "received": 0})
     if total > MAX_UPLOAD_BYTES:
         limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
         return jsonify(error=f"Selected files exceed ConvertX's {limit_mb} MB total upload limit."), 413
+
+    os.makedirs(os.path.join(TRANSFER_ROOT, "uploads"), exist_ok=True)
+    os.makedirs(os.path.join(TRANSFER_ROOT, "results"), exist_ok=True)
     now = time.time()
     with UPLOAD_LOCK:
         _expire_upload_sessions(now)
-        reserved = sum(session["total"] for session in UPLOAD_SESSIONS.values())
-        if len(UPLOAD_SESSIONS) >= 8 or reserved + total > MAX_UPLOAD_BYTES:
+        active = [(name, meta) for name, meta in _transfer_entries("uploads") if meta]
+        reserved = sum(meta.get("total", 0) for _, meta in active)
+        if len(active) >= 8 or reserved + total > MAX_UPLOAD_BYTES:
             return jsonify(error="The upload queue is busy. Wait a moment and try again."), 429
         upload_id = uuid.uuid4().hex
-        UPLOAD_SESSIONS[upload_id] = {"tool": tool_id, "files": metadata, "total": total, "updated": now}
+        directory = _transfer_dir("uploads", upload_id)
+        os.makedirs(directory, mode=0o700)
+        _write_transfer_metadata(directory, {"tool": tool_id, "files": metadata, "total": total, "updated": now})
     return jsonify(upload_id=upload_id, chunk_size=UPLOAD_CHUNK_BYTES)
 
 
@@ -2872,93 +2926,127 @@ def receive_upload_chunk(tool_id, upload_id, file_index, chunk_index):
     chunk = request.stream.read(UPLOAD_CHUNK_BYTES + 1)
     if not chunk or len(chunk) > UPLOAD_CHUNK_BYTES:
         return jsonify(error="The upload chunk has an invalid size."), 400
+
     with UPLOAD_LOCK:
-        session = UPLOAD_SESSIONS.get(upload_id)
+        directory = _transfer_dir("uploads", upload_id)
+        session = _transfer_metadata("uploads", upload_id)
         if session and time.time() - session["updated"] > UPLOAD_SESSION_TTL:
-            UPLOAD_SESSIONS.pop(upload_id, None)
+            _remove_transfer("uploads", upload_id)
             session = None
-        if not session or session["tool"] != tool_id:
+        if not directory or not session or session["tool"] != tool_id:
             return jsonify(error="This upload expired. Start it again."), 404
         if not 0 <= file_index < len(session["files"]):
             return jsonify(error="The upload file index is invalid."), 400
         current = session["files"][file_index]
         expected_count = (current["size"] + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES
         expected_size = min(UPLOAD_CHUNK_BYTES, current["size"] - chunk_index * UPLOAD_CHUNK_BYTES)
-        if not 0 <= chunk_index < expected_count or chunk_index != len(current["chunks"]):
+        if not 0 <= chunk_index < expected_count:
+            return jsonify(error="The upload chunk index is invalid."), 400
+        chunk_path = os.path.join(directory, f"{file_index}-{chunk_index}.part")
+        next_chunk = (current["received"] + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES
+        if chunk_index < next_chunk:
+            if os.path.isfile(chunk_path) and os.path.getsize(chunk_path) == expected_size:
+                return jsonify(received=current["received"], total=current["size"])
+            return jsonify(error="The upload chunks arrived out of order."), 409
+        if chunk_index != next_chunk:
             return jsonify(error="The upload chunks arrived out of order."), 409
         if len(chunk) != expected_size:
             return jsonify(error="An upload chunk was incomplete. Please retry."), 400
-        current["chunks"].append(chunk)
+        try:
+            with open(chunk_path, "xb") as stream:
+                stream.write(chunk)
+        except FileExistsError:
+            if os.path.getsize(chunk_path) != expected_size:
+                return jsonify(error="An upload chunk was incomplete. Please retry."), 400
         current["received"] += len(chunk)
         session["updated"] = time.time()
+        _write_transfer_metadata(directory, session)
         received = current["received"]
     return jsonify(received=received, total=current["size"])
 
 
 @app.post("/api/<tool_id>/uploads/<upload_id>/finish")
 def finish_upload(tool_id, upload_id):
-    with UPLOAD_LOCK:
-        session = UPLOAD_SESSIONS.get(upload_id)
-        if session and time.time() - session["updated"] > UPLOAD_SESSION_TTL:
-            UPLOAD_SESSIONS.pop(upload_id, None)
-            session = None
-        if not session or session["tool"] != tool_id:
-            return jsonify(error="This upload expired. Start it again."), 404
-        if any(file["received"] != file["size"] for file in session["files"]):
-            return jsonify(error="The upload is incomplete. Send all chunks and try again."), 400
-        files = [(file["name"], b"".join(file["chunks"])) for file in session["files"]]
-        UPLOAD_SESSIONS.pop(upload_id, None)
-    options = request.get_json(silent=True) or {}
-    response = make_response(_process_files(tool_id, files, options))
-    if response.status_code != 200 or response.mimetype == "application/json":
-        return response
-    data = response.get_data()
-    if len(data) <= UPLOAD_CHUNK_BYTES:
-        return response
-    result_id = uuid.uuid4().hex
-    name = unquote(response.headers.get("X-Result-Name", "result"))
-    with UPLOAD_LOCK:
-        _expire_upload_sessions()
-        reserved = sum(len(result["data"]) for result in RESULT_SESSIONS.values())
-        if reserved + len(data) > MAX_UPLOAD_BYTES * 2:
-            return jsonify(error="The download queue is busy. Wait a moment and try again."), 429
-        RESULT_SESSIONS[result_id] = {"tool": tool_id, "name": name, "mime": response.mimetype, "data": data, "updated": time.time()}
-    return jsonify(download_id=result_id, name=name, mime=response.mimetype, size=len(data), chunk_count=(len(data) + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES)
+    directory = _transfer_dir("uploads", upload_id)
+    session = _transfer_metadata("uploads", upload_id)
+    if session and time.time() - session["updated"] > UPLOAD_SESSION_TTL:
+        _remove_transfer("uploads", upload_id)
+        session = None
+    if not directory or not session or session["tool"] != tool_id:
+        return jsonify(error="This upload expired. Start it again."), 404
+    if any(file["received"] != file["size"] for file in session["files"]):
+        return jsonify(error="The upload is incomplete. Send all chunks and try again."), 400
+
+    files = []
+    try:
+        for file_index, file in enumerate(session["files"]):
+            parts = []
+            chunk_count = (file["size"] + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES
+            for chunk_index in range(chunk_count):
+                chunk_path = os.path.join(directory, f"{file_index}-{chunk_index}.part")
+                with open(chunk_path, "rb") as stream:
+                    parts.append(stream.read())
+            data = b"".join(parts)
+            if len(data) != file["size"]:
+                return jsonify(error="An uploaded file is incomplete. Start it again."), 400
+            files.append((file["name"], data))
+
+        options = request.get_json(silent=True) or {}
+        response = make_response(_process_files(tool_id, files, options))
+        if response.status_code != 200 or response.mimetype == "application/json":
+            return response
+        data = response.get_data()
+        if len(data) <= UPLOAD_CHUNK_BYTES:
+            return response
+
+        result_id = uuid.uuid4().hex
+        name = unquote(response.headers.get("X-Result-Name", "result"))
+        result_dir = _transfer_dir("results", result_id)
+        os.makedirs(result_dir, mode=0o700)
+        with open(os.path.join(result_dir, "result.bin"), "wb") as stream:
+            stream.write(data)
+        _write_transfer_metadata(result_dir, {"tool": tool_id, "name": name, "mime": response.mimetype, "size": len(data), "updated": time.time()})
+        return jsonify(download_id=result_id, name=name, mime=response.mimetype, size=len(data), chunk_count=(len(data) + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES)
+    finally:
+        _remove_transfer("uploads", upload_id)
 
 
 @app.get("/api/<tool_id>/results/<result_id>/<int:chunk_index>")
 def download_result_chunk(tool_id, result_id, chunk_index):
-    with UPLOAD_LOCK:
-        result = RESULT_SESSIONS.get(result_id)
-        if result and time.time() - result["updated"] > UPLOAD_SESSION_TTL:
-            RESULT_SESSIONS.pop(result_id, None)
-            result = None
-        if not result or result["tool"] != tool_id:
-            return jsonify(error="This download expired. Run the conversion again."), 404
-        start = chunk_index * UPLOAD_CHUNK_BYTES
-        if start < 0 or start >= len(result["data"]):
-            return jsonify(error="The download part is invalid."), 404
-        end = min(start + UPLOAD_CHUNK_BYTES, len(result["data"]))
-        data = result["data"][start:end]
-        result["updated"] = time.time()
+    result_dir = _transfer_dir("results", result_id)
+    result = _transfer_metadata("results", result_id)
+    if result and time.time() - result["updated"] > UPLOAD_SESSION_TTL:
+        _remove_transfer("results", result_id)
+        result = None
+    if not result_dir or not result or result["tool"] != tool_id:
+        return jsonify(error="This download expired. Run the conversion again."), 404
+    start = chunk_index * UPLOAD_CHUNK_BYTES
+    if start < 0 or start >= result["size"]:
+        return jsonify(error="The download part is invalid."), 404
+    try:
+        with open(os.path.join(result_dir, "result.bin"), "rb") as stream:
+            stream.seek(start)
+            data = stream.read(min(UPLOAD_CHUNK_BYTES, result["size"] - start))
+    except OSError:
+        return jsonify(error="This download expired. Run the conversion again."), 404
+    result["updated"] = time.time()
+    _write_transfer_metadata(result_dir, result)
     return Response(data, mimetype="application/octet-stream", headers={"Cache-Control": "no-store", "Content-Length": str(len(data))})
 
 
 @app.delete("/api/<tool_id>/results/<result_id>")
 def cancel_result_download(tool_id, result_id):
-    with UPLOAD_LOCK:
-        result = RESULT_SESSIONS.get(result_id)
-        if result and result["tool"] == tool_id:
-            RESULT_SESSIONS.pop(result_id, None)
+    result = _transfer_metadata("results", result_id)
+    if result and result["tool"] == tool_id:
+        _remove_transfer("results", result_id)
     return "", 204
 
 
 @app.delete("/api/<tool_id>/uploads/<upload_id>")
 def cancel_upload(tool_id, upload_id):
-    with UPLOAD_LOCK:
-        session = UPLOAD_SESSIONS.get(upload_id)
-        if session and session["tool"] == tool_id:
-            UPLOAD_SESSIONS.pop(upload_id, None)
+    session = _transfer_metadata("uploads", upload_id)
+    if session and session["tool"] == tool_id:
+        _remove_transfer("uploads", upload_id)
     return "", 204
 
 
