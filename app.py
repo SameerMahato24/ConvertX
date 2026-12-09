@@ -2471,6 +2471,7 @@ EXTRA_JS = r"""
 
 JS = r"""
 const MAX_UPLOAD_BYTES=__MAX_UPLOAD_BYTES__;
+const UPLOAD_CHUNK_BYTES=__UPLOAD_CHUNK_BYTES__;
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
@@ -2750,6 +2751,7 @@ def page(title, page_obj):
         .replace("__PAGE__", _json(page_obj))
         .replace("__JS__", JS + "\n" + EXTRA_JS)
         .replace("__MAX_UPLOAD_BYTES__", str(MAX_UPLOAD_BYTES))
+        .replace("__UPLOAD_CHUNK_BYTES__", str(UPLOAD_CHUNK_BYTES))
     )
     return html
 
