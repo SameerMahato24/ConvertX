@@ -24,18 +24,19 @@ import time
 import uuid
 import zipfile
 from collections import namedtuple
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pandas as pd
-from flask import Flask, abort, jsonify, make_response, request
+from flask import Flask, Response, abort, jsonify, make_response, request
 from PIL import Image, ImageOps, ExifTags
 from pypdf import PdfReader, PdfWriter
 
 app = Flask(__name__)
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
-UPLOAD_CHUNK_BYTES = 1024 * 1024
+UPLOAD_CHUNK_BYTES = 512 * 1024
 UPLOAD_SESSION_TTL = 30 * 60
 UPLOAD_SESSIONS = {}
+RESULT_SESSIONS = {}
 UPLOAD_LOCK = threading.Lock()
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024  # allow multipart headers around a 200 MB payload
 
@@ -2639,9 +2640,9 @@ async function serverTool(t){
     const total=files.reduce((s,f)=>s+f.size,0);
     if(total>MAX_UPLOAD_BYTES){res.innerHTML=`<div class="result err">The selected files exceed ConvertX ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB total upload limit.</div>`;go.disabled=!files.length;go.textContent=t.cta;return;}
     const o=readOpts(t.fields);
-    let r=null, uploadId=null;
+    let r=null, uploadId=null, resultId=null;
     try{
-      if(total<=2*1024*1024){
+      if(total<=UPLOAD_CHUNK_BYTES){
         const fd=new FormData(); files.forEach(f=>fd.append('files',f));
         Object.keys(o).forEach(k=>fd.append(k,o[k]));
         r=await fetch('/api/'+t.id,{method:'POST',body:fd});
@@ -2662,10 +2663,25 @@ async function serverTool(t){
         go.textContent='Processing...';
         r=await fetch('/api/'+t.id+'/uploads/'+uploadId+'/finish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});
         uploadId=null;
+        if(r.ok&&(r.headers.get('content-type')||'').includes('application/json')){
+          const result=await r.clone().json();
+          if(result.download_id){
+            resultId=result.download_id; const parts=[]; let received=0;
+            for(let k=0;k<result.chunk_count;k++){
+              const dr=await fetch('/api/'+t.id+'/results/'+resultId+'/'+k);
+              if(!dr.ok)throw new Error('The converted file could not be downloaded in chunks. Try again or use a smaller output format.');
+              const part=await dr.blob(); parts.push(part); received+=part.size;
+              go.textContent='Downloading '+fmtSize(received)+' / '+fmtSize(result.size);
+            }
+            await fetch('/api/'+t.id+'/results/'+resultId,{method:'DELETE'}); resultId=null;
+            const blob=new Blob(parts,{type:result.mime});
+            r=new Response(blob,{headers:{'Content-Type':result.mime,'X-Result-Name':encodeURIComponent(result.name)}});
+          }
+        }
       }
       if(r.status===413){
         let detail=''; try{const j=await r.clone().json();detail=j.error||''}catch{}
-        throw new Error(detail||`The server rejected this upload before ConvertX could process it. ConvertX allows up to ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB per request; if your files are smaller, your host or proxy may have a lower upload limit.`);
+        throw new Error(detail||`Your server rejected the upload or converted file transfer. ConvertX allows up to ${Math.floor(MAX_UPLOAD_BYTES/1048576)} MB total, but the host may apply a lower per-request upload or download limit.`);
       }
       if((r.headers.get('content-type')||'').includes('application/json')){
         const j=await r.json(); if(!r.ok||j.error)throw new Error(j.error||'That did not work.'); showJson(j);
@@ -2679,6 +2695,7 @@ async function serverTool(t){
       }
     }catch(e){
       if(uploadId)fetch('/api/'+t.id+'/uploads/'+uploadId,{method:'DELETE'}).catch(()=>{});
+      if(resultId)fetch('/api/'+t.id+'/results/'+resultId,{method:'DELETE'}).catch(()=>{});
       res.innerHTML=`<div class="result err">${esc(e.message)}</div>`
     }
     go.disabled=!files.length;go.textContent=t.cta;
@@ -2794,6 +2811,9 @@ def _expire_upload_sessions(now=None):
     expired = [key for key, value in UPLOAD_SESSIONS.items() if now - value["updated"] > UPLOAD_SESSION_TTL]
     for key in expired:
         UPLOAD_SESSIONS.pop(key, None)
+    expired_results = [key for key, value in RESULT_SESSIONS.items() if now - value["updated"] > UPLOAD_SESSION_TTL]
+    for key in expired_results:
+        RESULT_SESSIONS.pop(key, None)
 
 
 @app.post("/api/<tool_id>")
@@ -2886,7 +2906,48 @@ def finish_upload(tool_id, upload_id):
         files = [(file["name"], b"".join(file["chunks"])) for file in session["files"]]
         UPLOAD_SESSIONS.pop(upload_id, None)
     options = request.get_json(silent=True) or {}
-    return _process_files(tool_id, files, options)
+    response = make_response(_process_files(tool_id, files, options))
+    if response.status_code != 200 or response.mimetype == "application/json":
+        return response
+    data = response.get_data()
+    if len(data) <= UPLOAD_CHUNK_BYTES:
+        return response
+    result_id = uuid.uuid4().hex
+    name = unquote(response.headers.get("X-Result-Name", "result"))
+    with UPLOAD_LOCK:
+        _expire_upload_sessions()
+        reserved = sum(len(result["data"]) for result in RESULT_SESSIONS.values())
+        if reserved + len(data) > MAX_UPLOAD_BYTES * 2:
+            return jsonify(error="The download queue is busy. Wait a moment and try again."), 429
+        RESULT_SESSIONS[result_id] = {"tool": tool_id, "name": name, "mime": response.mimetype, "data": data, "updated": time.time()}
+    return jsonify(download_id=result_id, name=name, mime=response.mimetype, size=len(data), chunk_count=(len(data) + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES)
+
+
+@app.get("/api/<tool_id>/results/<result_id>/<int:chunk_index>")
+def download_result_chunk(tool_id, result_id, chunk_index):
+    with UPLOAD_LOCK:
+        result = RESULT_SESSIONS.get(result_id)
+        if result and time.time() - result["updated"] > UPLOAD_SESSION_TTL:
+            RESULT_SESSIONS.pop(result_id, None)
+            result = None
+        if not result or result["tool"] != tool_id:
+            return jsonify(error="This download expired. Run the conversion again."), 404
+        start = chunk_index * UPLOAD_CHUNK_BYTES
+        if start < 0 or start >= len(result["data"]):
+            return jsonify(error="The download part is invalid."), 404
+        end = min(start + UPLOAD_CHUNK_BYTES, len(result["data"]))
+        data = result["data"][start:end]
+        result["updated"] = time.time()
+    return Response(data, mimetype="application/octet-stream", headers={"Cache-Control": "no-store", "Content-Length": str(len(data))})
+
+
+@app.delete("/api/<tool_id>/results/<result_id>")
+def cancel_result_download(tool_id, result_id):
+    with UPLOAD_LOCK:
+        result = RESULT_SESSIONS.get(result_id)
+        if result and result["tool"] == tool_id:
+            RESULT_SESSIONS.pop(result_id, None)
+    return "", 204
 
 
 @app.delete("/api/<tool_id>/uploads/<upload_id>")
